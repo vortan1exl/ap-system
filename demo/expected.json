@@ -1,0 +1,121 @@
+{
+  "sources": {
+    "src_112": {
+      "version": 1,
+      "file": "sources/src_112.txt"
+    }
+  },
+  "cases": [
+    {
+      "file": "input/original_01.docx",
+      "tokens": 78,
+      "uniqueness": 100,
+      "matches": []
+    },
+    {
+      "file": "input/ref_05.docx",
+      "tokens": 100,
+      "uniqueness": 78,
+      "matches": [
+        {
+          "source": "src_112",
+          "work_span": [
+            20,
+            27
+          ],
+          "source_span": [
+            0,
+            7
+          ],
+          "kind": "exact"
+        },
+        {
+          "source": "src_112",
+          "work_span": [
+            43,
+            51
+          ],
+          "source_span": [
+            7,
+            15
+          ],
+          "kind": "exact"
+        },
+        {
+          "source": "src_112",
+          "work_span": [
+            68,
+            75
+          ],
+          "source_span": [
+            15,
+            22
+          ],
+          "kind": "exact"
+        }
+      ]
+    },
+    {
+      "file": "input/ref_05.pdf",
+      "tokens": 100,
+      "uniqueness": 78,
+      "matches": [
+        {
+          "source": "src_112",
+          "work_span": [
+            20,
+            27
+          ],
+          "source_span": [
+            0,
+            7
+          ],
+          "kind": "exact"
+        },
+        {
+          "source": "src_112",
+          "work_span": [
+            43,
+            51
+          ],
+          "source_span": [
+            7,
+            15
+          ],
+          "kind": "exact"
+        },
+        {
+          "source": "src_112",
+          "work_span": [
+            68,
+            75
+          ],
+          "source_span": [
+            15,
+            22
+          ],
+          "kind": "exact"
+        }
+      ]
+    },
+    {
+      "file": "input/ref_17.docx",
+      "tokens": 100,
+      "uniqueness": 71,
+      "matches": [
+        {
+          "source": "src_112",
+          "work_span": [
+            71,
+            100
+          ],
+          "source_span": [
+            22,
+            51
+          ],
+          "kind": "paraphrase"
+        }
+      ]
+    }
+  ]
+}
