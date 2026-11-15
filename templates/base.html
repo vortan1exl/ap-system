@@ -1,0 +1,82 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{% block title %}Проверка уникальности работ{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <a class="skip-link" href="#main-content">Перейти к основному содержимому</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="Проверка уникальности работ — на главную">
+        <span class="brand-mark" aria-hidden="true">✓</span>
+        <span class="brand-text">Проверка уникальности работ</span>
+      </a>
+
+      {% if user.is_authenticated %}
+        <nav class="main-nav" aria-label="Основная навигация">
+          {% if role == 'student' %}
+            <a class="nav-link{% if request.path == '/works/' %} is-active{% endif %}" href="/works/"{% if request.path == '/works/' %} aria-current="page"{% endif %}>Мои работы</a>
+            <a class="nav-link{% if request.path == '/works/new/' %} is-active{% endif %}" href="/works/new/"{% if request.path == '/works/new/' %} aria-current="page"{% endif %}>Загрузить работу</a>
+          {% endif %}
+          {% if is_teacher or is_staff_role or role == 'teacher' %}
+            <a class="nav-link{% if request.path == '/teacher/works/' %} is-active{% endif %}" href="/teacher/works/"{% if request.path == '/teacher/works/' %} aria-current="page"{% endif %}>Работы студентов</a>
+          {% endif %}
+          {% if is_staff_role %}
+            <a class="nav-link" href="/admin/">Администрирование</a>
+          {% endif %}
+        </nav>
+
+        <div class="user-menu">
+          <div class="user-info">
+            <span class="user-name">{{ display_name|default:user.username }}</span>
+            <span class="user-meta">
+              {% if role == 'teacher' %}Преподаватель{% elif role == 'student' %}Студент{% else %}Пользователь{% endif %}
+              {% if is_staff_role %}<span class="meta-sep" aria-hidden="true">·</span>Администратор{% endif %}
+              {% if study_group %}<span class="meta-sep" aria-hidden="true">·</span>группа {{ study_group.code }}{% endif %}
+            </span>
+          </div>
+          <form class="logout-form" method="post" action="/logout/">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-logout">Выход</button>
+          </form>
+        </div>
+      {% else %}
+        {% if request.path != '/login/' %}
+          <nav class="main-nav main-nav--guest" aria-label="Основная навигация">
+            <a class="nav-link" href="/login/">Войти</a>
+          </nav>
+        {% endif %}
+      {% endif %}
+    </div>
+  </header>
+
+  <main id="main-content" class="container page" tabindex="-1">
+    {% if messages %}
+      <div class="messages" aria-live="polite">
+        {% for message in messages %}
+          <div class="alert alert-{{ message.tags|default:'info' }}" role="{% if message.level_tag == 'error' %}alert{% else %}status{% endif %}">{{ message }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>Проверка уникальности учебных работ · локальный прототип</p>
+      <p class="footer-note">Сравнение выполняется только по локальной базе источников</p>
+    </div>
+  </footer>
+
+  <script src="{% static 'js/app.js' %}" defer></script>
+  {% block extra_js %}{% endblock %}
+  {% block scripts %}{% endblock %}
+</body>
+</html>

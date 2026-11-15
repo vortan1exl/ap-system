@@ -1,0 +1,122 @@
+{% extends 'base.html' %}
+{% block title %}Работы студентов — Проверка уникальности работ{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <div>
+      <p class="eyebrow">Кабинет преподавателя</p>
+      <h1>Работы студентов</h1>
+      <p class="page-lead">Найдите работу по фамилии студента, статусу проверки или учебной группе. Откройте карточку, чтобы посмотреть текст, отчёт и принять решение.</p>
+    </div>
+  </div>
+
+  <section class="card filter-card" aria-labelledby="filter-heading">
+    <h2 id="filter-heading" class="visually-hidden">Фильтр работ</h2>
+    <form class="filter-form" method="get" action="/teacher/works/" role="search">
+      <div class="form-field filter-field">
+        <label for="filter-surname">Фамилия</label>
+        <input type="text" id="filter-surname" name="surname" value="{{ filters.surname|default:'' }}" placeholder="Например, Тестов" autocomplete="off" maxlength="150">
+      </div>
+      <div class="form-field filter-field">
+        <label for="filter-status">Статус</label>
+        <select id="filter-status" name="status">
+          <option value="">Все статусы</option>
+          {% if status_choices %}
+            {% for value, label in status_choices %}
+              <option value="{{ value }}"{% if filters.status == value %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          {% else %}
+            <option value="queued"{% if filters.status == 'queued' %} selected{% endif %}>В очереди</option>
+            <option value="extracted"{% if filters.status == 'extracted' %} selected{% endif %}>Текст извлечён</option>
+            <option value="checking"{% if filters.status == 'checking' %} selected{% endif %}>Проверяется</option>
+            <option value="checked"{% if filters.status == 'checked' %} selected{% endif %}>Проверено</option>
+            <option value="failed"{% if filters.status == 'failed' %} selected{% endif %}>Ошибка проверки</option>
+          {% endif %}
+        </select>
+      </div>
+      <div class="form-field filter-field">
+        <label for="filter-group">Группа</label>
+        <select id="filter-group" name="group">
+          <option value="">Все группы</option>
+          {% for group in groups %}
+            <option value="{{ group.code }}"{% if filters.group == group.code or filters.group == group.id|stringformat:"s" %} selected{% endif %}>{{ group.code }}{% if group.title %} — {{ group.title }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-actions">
+        <button type="submit" class="btn btn-primary">Найти</button>
+        <a class="btn btn-secondary" href="/teacher/works/">Сбросить</a>
+      </div>
+    </form>
+  </section>
+
+  {% if works %}
+    <p class="list-count muted">
+      Найдено работ: <strong>{{ works|length }}</strong>{% if filters.surname %} · фамилия «{{ filters.surname }}»{% endif %}{% if filters.group %} · группа {{ filters.group }}{% endif %}
+    </p>
+    <div class="card table-card">
+      <div class="table-wrap">
+        <table class="table table-stack">
+          <caption class="visually-hidden">Работы студентов</caption>
+          <thead>
+            <tr>
+              <th scope="col">Студент</th>
+              <th scope="col">Группа</th>
+              <th scope="col">Работа</th>
+              <th scope="col">Дата загрузки</th>
+              <th scope="col">Статус</th>
+              <th scope="col">Уникальность</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for work in works %}
+              {% firstof work.status_display work.status as status_text %}
+              <tr>
+                <td data-label="Студент">
+                  {% if work.author %}
+                    <span class="student-name">{{ work.author.get_full_name|default:work.author.username }}</span>
+                    {% if work.author.username %}<span class="cell-sub">{{ work.author.username }}</span>{% endif %}
+                  {% else %}
+                    <span class="muted">—</span>
+                  {% endif %}
+                </td>
+                <td data-label="Группа">
+                  {% if work.group %}{{ work.group.code }}{% else %}<span class="muted">—</span>{% endif %}
+                </td>
+                <td data-label="Работа" class="cell-title">
+                  <a class="work-link" href="/works/{{ work.id }}/">{{ work.title }}</a>
+                  <span class="cell-sub">
+                    {% if work.kind_display %}{{ work.kind_display }}{% endif %}{% if work.kind_display and work.discipline %} · {% endif %}{% if work.discipline %}{{ work.discipline }}{% endif %}
+                    {% if not work.kind_display and not work.discipline %}—{% endif %}
+                  </span>
+                </td>
+                <td data-label="Дата загрузки" class="cell-nowrap">
+                  {% if work.created_at %}{{ work.created_at|date:"d.m.Y H:i" }}{% else %}<span class="muted">—</span>{% endif %}
+                </td>
+                <td data-label="Статус">
+                  <span class="badge badge-{{ work.status }}">{{ status_text|default:"—" }}</span>
+                </td>
+                <td data-label="Уникальность" class="cell-nowrap">
+                  {% if work.check %}
+                    <span class="uniqueness">{{ work.check.uniqueness_display|default:"—" }}</span>
+                  {% else %}
+                    <span class="muted">—</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% else %}
+    <section class="card empty-state" aria-labelledby="empty-heading">
+      <h2 id="empty-heading">Работы не найдены</h2>
+      {% if filters.surname or filters.status or filters.group %}
+        <p class="muted">По заданным условиям ничего не найдено. Измените параметры поиска или сбросьте фильтры.</p>
+        <a class="btn btn-secondary" href="/teacher/works/">Сбросить фильтры</a>
+      {% else %}
+        <p class="muted">В доступных вам группах пока нет загруженных работ. Работы появятся здесь после того, как студенты загрузят файлы.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+{% endblock %}

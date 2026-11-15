@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block title %}Вход в систему — Проверка уникальности работ{% endblock %}
+{% block content %}
+  <div class="auth-wrap">
+    <section class="card auth-card" aria-labelledby="login-heading">
+      <div class="auth-head">
+        <p class="eyebrow">Личный кабинет</p>
+        <h1 id="login-heading">Вход в систему</h1>
+        <p class="muted">Введите имя пользователя и пароль, чтобы перейти к проверке работ.</p>
+      </div>
+
+      {% if form.non_field_errors %}
+        <div class="alert alert-error" role="alert">
+          {% for error in form.non_field_errors %}<p class="alert-line">{{ error }}</p>{% endfor %}
+        </div>
+      {% endif %}
+
+      <form class="form auth-form" method="post" action="/login/">
+        {% csrf_token %}
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+
+        {% if form %}
+          <div class="form-field">
+            <label for="{{ form.username.id_for_label }}">Имя пользователя</label>
+            {{ form.username }}
+            {% if form.username.errors %}
+              <div class="field-error" role="alert">
+                {% for error in form.username.errors %}<span class="field-error-line">{{ error }}</span>{% endfor %}
+              </div>
+            {% endif %}
+          </div>
+
+          <div class="form-field">
+            <label for="{{ form.password.id_for_label }}">Пароль</label>
+            {{ form.password }}
+            {% if form.password.errors %}
+              <div class="field-error" role="alert">
+                {% for error in form.password.errors %}<span class="field-error-line">{{ error }}</span>{% endfor %}
+              </div>
+            {% endif %}
+          </div>
+        {% else %}
+          <div class="form-field">
+            <label for="id_username">Имя пользователя</label>
+            <input class="input" type="text" id="id_username" name="username" autocomplete="username" autocapitalize="none" required>
+          </div>
+          <div class="form-field">
+            <label for="id_password">Пароль</label>
+            <input class="input" type="password" id="id_password" name="password" autocomplete="current-password" required>
+          </div>
+        {% endif %}
+
+        <button type="submit" class="btn btn-primary btn-block">Войти</button>
+      </form>
+    </section>
+  </div>
+{% endblock %}

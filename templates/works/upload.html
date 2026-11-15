@@ -1,0 +1,120 @@
+{% extends 'base.html' %}
+{% block title %}Загрузить работу — Проверка уникальности работ{% endblock %}
+{% block content %}
+  {% firstof is_teacher is_staff_role as teacher_like %}
+  {% if teacher_like %}
+    <a class="back-link" href="/teacher/works/">← К работам студентов</a>
+  {% else %}
+    <a class="back-link" href="/works/">← К моим работам</a>
+  {% endif %}
+
+  <div class="page-head">
+    <div>
+      <p class="eyebrow">Новая работа</p>
+      <h1>Загрузить работу</h1>
+      <p class="page-lead">Выберите файл DOCX или PDF. Система извлечёт текст, проверит его по локальной базе источников и откроет карточку с результатом.</p>
+    </div>
+  </div>
+
+  <div class="upload-layout">
+    <section class="card upload-card" aria-labelledby="upload-form-heading">
+      <h2 id="upload-form-heading" class="visually-hidden">Форма загрузки работы</h2>
+
+      {% if error %}
+        <div class="alert alert-error" role="alert" id="server-error">{{ error }}</div>
+      {% endif %}
+      {% if form.non_field_errors %}
+        <div class="alert alert-error" role="alert">
+          {% for err in form.non_field_errors %}<p class="alert-line">{{ err }}</p>{% endfor %}
+        </div>
+      {% endif %}
+
+      <form class="form upload-form" id="upload-form" method="post" action="/works/new/" enctype="multipart/form-data" novalidate>
+        {% csrf_token %}
+
+        <div class="form-field">
+          <label for="id_file">Файл работы <span class="req-mark" aria-hidden="true">*</span></label>
+          <div class="file-picker" id="file-picker">
+            <input class="file-input" type="file" id="id_file" name="file" accept=".docx,.pdf" required aria-required="true" aria-describedby="file-hint file-error">
+            <div class="file-info" id="file-info" aria-live="polite" hidden>
+              <span class="file-info-label">Выбран файл:</span>
+              <span class="file-info-name" id="file-name"></span>
+              <span class="file-info-sep" aria-hidden="true">·</span>
+              <span class="file-info-size" id="file-size"></span>
+            </div>
+          </div>
+          <p class="form-hint" id="file-hint">Допустимые форматы: DOCX и PDF. Максимальный размер файла — 10 МБ. PDF должен содержать текстовый слой.</p>
+          <p class="field-error" id="file-error" role="alert" hidden></p>
+          {% if form.file.errors and not error %}
+            <div class="field-error" role="alert">
+              {% for err in form.file.errors %}<span class="field-error-line">{{ err }}</span>{% endfor %}
+            </div>
+          {% endif %}
+        </div>
+
+        <div class="form-field">
+          <label for="id_title">Название работы <span class="field-optional">необязательно</span></label>
+          <input class="input" type="text" id="id_title" name="title" value="{{ form.title.value|default_if_none:'' }}" placeholder="по имени файла" maxlength="255" autocomplete="off">
+          <p class="form-hint">Если оставить поле пустым, названием станет имя файла без расширения.</p>
+          {% if form.title.errors and not error %}
+            <div class="field-error" role="alert">
+              {% for err in form.title.errors %}<span class="field-error-line">{{ err }}</span>{% endfor %}
+            </div>
+          {% endif %}
+        </div>
+
+        <div class="form-field">
+          <label for="id_kind">Тип работы</label>
+          {% if form and form.kind %}
+            {{ form.kind }}
+          {% else %}
+            <select id="id_kind" name="kind" required>
+              <option value="referat" selected>Реферат</option>
+              <option value="coursework">Курсовая работа</option>
+              <option value="thesis">Дипломная работа</option>
+            </select>
+          {% endif %}
+          {% if form.kind.errors and not error %}
+            <div class="field-error" role="alert">
+              {% for err in form.kind.errors %}<span class="field-error-line">{{ err }}</span>{% endfor %}
+            </div>
+          {% endif %}
+        </div>
+
+        <div class="form-field">
+          <label for="id_discipline">Дисциплина</label>
+          <input class="input" type="text" id="id_discipline" name="discipline" value="{{ form.discipline.value|default_if_none:'' }}" placeholder="Например, ОКПО" maxlength="255" autocomplete="off">
+          {% if form.discipline.errors and not error %}
+            <div class="field-error" role="alert">
+              {% for err in form.discipline.errors %}<span class="field-error-line">{{ err }}</span>{% endfor %}
+            </div>
+          {% endif %}
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-lg" id="upload-submit">Отправить на проверку</button>
+          <a class="btn btn-secondary" href="/works/">Отмена</a>
+        </div>
+      </form>
+    </section>
+
+    <aside class="upload-aside" aria-label="Подсказки по загрузке">
+      <section class="card info-card">
+        <h2>Что произойдёт после отправки</h2>
+        <ol class="info-list">
+          <li><strong>Извлечение текста.</strong> Система прочитает абзацы DOCX или текстовый слой PDF.</li>
+          <li><strong>Проверка.</strong> Текст сравнивается с локальной базой источников: ищутся прямые совпадения и перефразирования.</li>
+          <li><strong>Карточка и отчёт.</strong> Появятся уникальность, найденные совпадения и отчёт для преподавателя.</li>
+        </ol>
+      </section>
+      <section class="card info-card">
+        <h2>Ограничения</h2>
+        <ul class="info-list">
+          <li>Форматы: DOCX и PDF, размер — не более 10 МБ.</li>
+          <li>PDF должен содержать текстовый слой; сканы без текста не принимаются.</li>
+          <li>Сравнение идёт только по загруженным источникам; окончательное решение принимает преподаватель.</li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+{% endblock %}

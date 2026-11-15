@@ -1,0 +1,41 @@
+{# Карточка решения по работе. Ожидает dec (Decision, dict или пусто), label, work,
+   report_href, can_decide; delivery берётся из контекста или work.deliveries.last. #}
+<section class="card decision-card{% if dec.decision == 'admitted' %} is-admitted{% elif dec.decision == 'revision_required' %} is-revision{% else %} is-pending{% endif %}" aria-labelledby="decision-heading">
+  <div class="card-head">
+    <h2 id="decision-heading">Решение по работе</h2>
+    <span class="badge {% if dec.decision == 'admitted' %}badge-admitted{% elif dec.decision == 'revision_required' %}badge-revision_required{% else %}badge-neutral{% endif %}">{{ label|default:"Ожидает решения" }}</span>
+  </div>
+
+  {% if dec %}
+    <p class="decision-meta muted">
+      {% if dec.teacher %}Преподаватель: {{ dec.teacher.get_full_name|default:dec.teacher.username }}{% endif %}
+      {% if dec.teacher and dec.updated_at %} · {% endif %}
+      {% if dec.updated_at %}Обновлено: {{ dec.updated_at|date:"d.m.Y H:i" }}{% endif %}
+      {% if not dec.teacher and not dec.updated_at %}Решение сохранено.{% endif %}
+    </p>
+    {% if dec.comment %}
+      <div class="decision-comment">
+        <h3 class="subheading">Комментарий преподавателя</h3>
+        <p class="comment-text">{{ dec.comment|linebreaksbr }}</p>
+      </div>
+    {% else %}
+      <p class="muted">Комментарий не указан.</p>
+    {% endif %}
+  {% else %}
+    <p class="muted">
+      Решение ещё не принято.
+      {% if can_decide and work.status == 'checked' %}Его можно сохранить на странице отчёта.{% endif %}
+    </p>
+    {% if can_decide and work.status == 'checked' %}
+      <p class="decision-action">
+        <a class="btn btn-primary btn-sm" href="{% if report_href %}{{ report_href }}{% else %}/works/{{ work.id }}/report/{% endif %}">Перейти к отчёту и решению</a>
+      </p>
+    {% endif %}
+  {% endif %}
+
+  {% if delivery %}
+    {% include 'works/_delivery_row.html' with delivery_obj=delivery %}
+  {% elif work.deliveries.last %}
+    {% include 'works/_delivery_row.html' with delivery_obj=work.deliveries.last %}
+  {% endif %}
+</section>

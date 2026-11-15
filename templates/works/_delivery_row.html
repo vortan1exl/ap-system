@@ -1,0 +1,16 @@
+{# Строка состояния передачи решения в тестовую ИС. Ожидает delivery_obj. #}
+<div class="delivery-row">
+  <span class="delivery-label">Передача в тестовую информационную систему:</span>
+  {% if delivery_obj.state == 'delivered' %}
+    <span class="badge badge-delivered">Передано</span>
+  {% elif delivery_obj.state == 'failed' %}
+    <span class="badge badge-failed">Ошибка отправки</span>
+  {% elif delivery_obj.state == 'pending' %}
+    <span class="badge badge-pending">Ожидает отправки</span>
+  {% elif delivery_obj.state_display %}
+    <span class="badge badge-pending">{{ delivery_obj.state_display }}</span>
+  {% else %}
+    <span class="badge badge-pending">Ожидает отправки</span>
+  {% endif %}
+  {% if delivery_obj.revision %}<span class="muted delivery-revision">ревизия {{ delivery_obj.revision }}</span>{% endif %}
+</div>

@@ -1,0 +1,151 @@
+{% extends 'base.html' %}
+{% block title %}{{ work.title }} — карточка работы — Проверка уникальности работ{% endblock %}
+{% block content %}
+  {% firstof is_teacher is_staff_role as teacher_like %}
+  {% firstof report_url work.report_url as report_href %}
+  {% firstof pdf_url work.pdf_url as pdf_href %}
+  {% firstof decision_label work.decision_label "Ожидает решения" as dec_label %}
+  {% firstof work.status_display work.status as status_text %}
+  {% firstof extracted_text work.extracted_text as text %}
+
+  {% if teacher_like %}
+    <a class="back-link" href="/teacher/works/">← К работам студентов</a>
+  {% else %}
+    <a class="back-link" href="/works/">← К моим работам</a>
+  {% endif %}
+
+  <div class="page-head">
+    <div class="page-head-main">
+      <p class="eyebrow">Карточка работы</p>
+      <h1>{{ work.title }}</h1>
+      <p class="page-lead">
+        {% if work.author %}{{ work.author.get_full_name|default:work.author.username }}{% endif %}{% if work.group %} · группа {{ work.group.code }}{% endif %}
+      </p>
+    </div>
+    <div class="page-head-actions">
+      {% if work.status == 'checked' %}
+        <a class="btn btn-primary" href="{% if report_href %}{{ report_href }}{% else %}/works/{{ work.id }}/report/{% endif %}">{% if can_decide %}Отчёт и решение{% else %}Открыть отчёт{% endif %}</a>
+        <a class="btn btn-secondary" href="{% if pdf_href %}{{ pdf_href }}{% else %}/works/{{ work.id }}/report.pdf{% endif %}">Скачать отчёт в PDF</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if work.status == 'failed' %}
+    <div class="alert alert-error" role="alert">
+      <strong>Проверка не выполнена.</strong>
+      {% if work.error_message %}{{ work.error_message }}{% endif %}
+      {% if work.error_code %}<span class="alert-note">Код: {{ work.error_code }}</span>{% endif %}
+    </div>
+  {% elif work.status != 'checked' %}
+    <div class="alert alert-info" role="status">
+      <strong>Проверка ещё не завершена.</strong>
+      Текущий статус: {{ status_text|default:"—" }}. Отчёт, PDF и решение будут доступны после завершения проверки.
+    </div>
+  {% endif %}
+
+  <section class="card" aria-labelledby="work-info-heading">
+    <div class="card-head">
+      <h2 id="work-info-heading">Сведения о работе</h2>
+      <span class="badge badge-{{ work.status }}">{{ status_text|default:"—" }}</span>
+    </div>
+    <dl class="meta-grid">
+      <div class="meta-item">
+        <dt>Тип работы</dt>
+        <dd>{{ work.kind_display|default:"—" }}</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Дисциплина</dt>
+        <dd>{% if work.discipline %}{{ work.discipline }}{% else %}<span class="muted">не указана</span>{% endif %}</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Файл</dt>
+        <dd class="meta-file">{{ work.file_name|default:"—" }}</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Формат</dt>
+        <dd>{{ work.format_display|default:"—" }}</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Размер</dt>
+        <dd>{% if work.size %}{{ work.size|filesizeformat }}{% else %}—{% endif %}</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Загружена</dt>
+        <dd>{% if work.created_at %}{{ work.created_at|date:"d.m.Y H:i" }}{% else %}—{% endif %}</dd>
+      </div>
+      {% if work.check %}
+        <div class="meta-item">
+          <dt>Уникальность</dt>
+          <dd>
+            <span class="uniqueness">{{ work.check.uniqueness_display|default:"—" }}</span>
+            {% if work.check.borrowed_display %}<span class="muted"> · заимствования {{ work.check.borrowed_display }}</span>{% endif %}
+          </dd>
+        </div>
+      {% endif %}
+      {% if teacher_like %}
+        <div class="meta-item">
+          <dt>Студент</dt>
+          <dd>{% if work.author %}{{ work.author.get_full_name|default:work.author.username }}{% else %}—{% endif %}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>Группа</dt>
+          <dd>{% if work.group %}{{ work.group.code }}{% else %}—{% endif %}</dd>
+        </div>
+      {% endif %}
+    </dl>
+  </section>
+
+  {# Решение и доставка: объект решения берём из контекста, иначе из work.decision.
+     У Work нет атрибута delivery (related_name у Delivery — deliveries), поэтому
+     доставка берётся из контекста delivery или из work.deliveries.last. #}
+  {% if decision %}
+    {% include 'works/_decision_card.html' with dec=decision label=dec_label %}
+  {% elif work.decision %}
+    {% include 'works/_decision_card.html' with dec=work.decision label=dec_label %}
+  {% else %}
+    {% include 'works/_decision_card.html' with dec="" label=dec_label %}
+  {% endif %}
+
+  <section class="card" aria-labelledby="text-heading">
+    <div class="card-head">
+      <h2 id="text-heading">Извлечённый текст</h2>
+      {% if work.status == 'checked' %}
+        <a class="card-head-link" href="{% if report_href %}{{ report_href }}{% else %}/works/{{ work.id }}/report/{% endif %}">Подсветка совпадений — в отчёте</a>
+      {% endif %}
+    </div>
+
+    <div class="stats-row">
+      <div class="stat">
+        <span class="stat-label">Символов</span>
+        <span class="stat-value">{% if work.char_count %}{{ work.char_count }}{% elif text %}{{ text|length }}{% else %}0{% endif %}</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Страниц</span>
+        <span class="stat-value">{% if work.page_count %}{{ work.page_count }}{% if work.page_count_estimated %} <span class="stat-note">(оценка)</span>{% endif %}{% else %}<span class="stat-none">нет данных</span>{% endif %}</span>
+      </div>
+      {% if fragments %}
+        <div class="stat">
+          <span class="stat-label">Фрагментов</span>
+          <span class="stat-value">{{ fragments|length }}</span>
+        </div>
+      {% endif %}
+    </div>
+
+    {% if text %}
+      <div class="extracted-text">{{ text|linebreaksbr }}</div>
+    {% else %}
+      <p class="muted empty-inline">Текст работы не извлечён или отсутствует.</p>
+    {% endif %}
+  </section>
+
+  <div class="page-foot">
+    {% if teacher_like %}
+      <a class="back-link back-link--bottom" href="/teacher/works/">← К работам студентов</a>
+    {% else %}
+      <a class="back-link back-link--bottom" href="/works/">← К моим работам</a>
+    {% endif %}
+    {% if work.status == 'checked' %}
+      <a class="btn btn-secondary btn-sm" href="{% if report_href %}{{ report_href }}{% else %}/works/{{ work.id }}/report/{% endif %}">{% if can_decide %}Отчёт и решение{% else %}Открыть отчёт{% endif %}</a>
+    {% endif %}
+  </div>
+{% endblock %}

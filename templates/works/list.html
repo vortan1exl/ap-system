@@ -1,0 +1,104 @@
+{% extends 'base.html' %}
+{% block title %}{% if role == 'teacher' or is_teacher and not is_staff_role %}Работы студентов{% elif is_staff_role %}Все работы{% else %}Мои работы{% endif %} — Проверка уникальности работ{% endblock %}
+{% block content %}
+  {% firstof is_teacher is_staff_role as teacher_like %}
+  <div class="page-head">
+    <div>
+      <p class="eyebrow">{% if role == 'teacher' or is_teacher and not is_staff_role %}Кабинет преподавателя{% elif is_staff_role %}Администрирование{% else %}Личный кабинет{% endif %}</p>
+      <h1>{% if role == 'teacher' or is_teacher and not is_staff_role %}Работы студентов{% elif is_staff_role %}Все работы{% else %}Мои работы{% endif %}</h1>
+      <p class="page-lead">
+        {% if role == 'teacher' or is_teacher and not is_staff_role %}
+          Доступные вам работы студентов. Откройте карточку, чтобы посмотреть извлечённый текст, результат проверки и решение.
+        {% elif is_staff_role %}
+          Все работы в системе. Откройте карточку, чтобы посмотреть извлечённый текст, результат проверки и решение.
+        {% else %}
+          Здесь собраны загруженные вами работы, статусы проверки и уникальность текста.
+        {% endif %}
+      </p>
+    </div>
+    <div class="page-head-actions">
+      {% if role == 'student' or is_staff_role %}
+        <a class="btn btn-primary" href="/works/new/">Загрузить работу</a>
+      {% endif %}
+      {% if teacher_like %}
+        <a class="btn btn-secondary" href="/teacher/works/">Поиск по работам</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if works %}
+    <p class="list-count muted">Всего работ: <strong>{{ works|length }}</strong></p>
+    <div class="card table-card">
+      <div class="table-wrap">
+        <table class="table table-stack">
+          <caption class="visually-hidden">Список работ</caption>
+          <thead>
+            <tr>
+              {% if teacher_like %}
+                <th scope="col">Студент</th>
+                <th scope="col">Группа</th>
+              {% endif %}
+              <th scope="col">Работа</th>
+              <th scope="col">Дата загрузки</th>
+              <th scope="col">Статус</th>
+              <th scope="col">Уникальность</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for work in works %}
+              {% firstof work.status_display work.status as status_text %}
+              <tr>
+                {% if teacher_like %}
+                  <td data-label="Студент">
+                    {% if work.author %}
+                      <span class="student-name">{{ work.author.get_full_name|default:work.author.username }}</span>
+                      {% if work.author.username %}<span class="cell-sub">{{ work.author.username }}</span>{% endif %}
+                    {% else %}
+                      <span class="muted">—</span>
+                    {% endif %}
+                  </td>
+                  <td data-label="Группа">
+                    {% if work.group %}{{ work.group.code }}{% else %}<span class="muted">—</span>{% endif %}
+                  </td>
+                {% endif %}
+                <td data-label="Работа" class="cell-title">
+                  <a class="work-link" href="/works/{{ work.id }}/">{{ work.title }}</a>
+                  <span class="cell-sub">
+                    {% if work.kind_display %}{{ work.kind_display }}{% endif %}{% if work.kind_display and work.discipline %} · {% endif %}{% if work.discipline %}{{ work.discipline }}{% endif %}
+                    {% if not work.kind_display and not work.discipline %}—{% endif %}
+                  </span>
+                </td>
+                <td data-label="Дата загрузки" class="cell-nowrap">
+                  {% if work.created_at %}{{ work.created_at|date:"d.m.Y H:i" }}{% else %}<span class="muted">—</span>{% endif %}
+                </td>
+                <td data-label="Статус">
+                  <span class="badge badge-{{ work.status }}">{{ status_text|default:"—" }}</span>
+                </td>
+                <td data-label="Уникальность" class="cell-nowrap">
+                  {% if work.check %}
+                    <span class="uniqueness">{{ work.check.uniqueness_display|default:"—" }}</span>
+                  {% else %}
+                    <span class="muted">—</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% else %}
+    {% if teacher_like %}
+      <section class="card empty-state" aria-labelledby="empty-heading">
+        <h2 id="empty-heading">Работ пока нет</h2>
+        <p class="muted">В доступных вам группах ещё нет загруженных работ. Они появятся здесь, как только студенты отправят файлы на проверку.</p>
+      </section>
+    {% else %}
+      <section class="card empty-state" aria-labelledby="empty-heading">
+        <h2 id="empty-heading">У вас пока нет работ</h2>
+        <p class="muted">Загрузите файл DOCX или PDF — система извлечёт текст, проверит его по локальной базе источников и покажет уникальность и совпадения.</p>
+        <a class="btn btn-primary" href="/works/new/">Загрузить работу</a>
+      </section>
+    {% endif %}
+  {% endif %}
+{% endblock %}
