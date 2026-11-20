@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% block title %}{{ source.code }} — {{ source.title }} — Проверка уникальности работ{% endblock %}
+{% block extra_head %}{% include 'reports/_report_styles.html' %}{% endblock %}
+{% block content %}
+  <a class="back-link" href="{{ back_url|default:'/works/' }}">← {{ back_label|default:"Назад" }}</a>
+
+  <div class="page-head">
+    <div class="page-head-main">
+      <p class="eyebrow">Источник локальной базы</p>
+      <h1>{{ source.title }}</h1>
+      <p class="page-lead">
+        Код источника: <code>{{ source.code }}</code>
+        {% if source.url %} · Ссылка: <span class="report-source-url">{{ source.url }}</span>{% endif %}
+      </p>
+      <p class="muted report-meta-line">
+        Показаны только совпавшие фрагменты по проверенным работам, доступным вашей учётной записи. Полный текст источника не публикуется.
+      </p>
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="source-excerpts-heading">
+    <div class="card-head">
+      <h2 id="source-excerpts-heading">Совпавшие фрагменты</h2>
+      <span class="muted">Всего отрывков: {{ excerpts|length }}</span>
+    </div>
+    {% if excerpts %}
+      <ol class="report-citations">
+        {% for ex in excerpts %}
+          <li class="report-citation{% if ex.kind == 'paraphrase' %} report-citation--paraphrase{% endif %}">
+            <div class="report-citation-head">
+              <h3>
+                Совпадение №{{ forloop.counter }}
+                <span class="badge {% if ex.kind == 'exact' %}badge-exact{% else %}badge-paraphrase{% endif %}">{{ ex.kind_display }}</span>
+              </h3>
+              <a class="report-citation-back" href="/works/{{ ex.work_id }}/report/">Открыть отчёт →</a>
+            </div>
+            <p class="report-citation-meta muted">
+              Работа: «{{ ex.work_title }}» · {{ ex.student_name }}
+              · слова источника: {{ ex.source_span.0 }}–{{ ex.source_span.1 }}
+              · слова работы: {{ ex.work_span.0 }}–{{ ex.work_span.1 }}
+            </p>
+            <div class="report-quotes">
+              <div class="report-quote-block">
+                <h4 class="subheading">Цитата из работы</h4>
+                <blockquote class="report-quote report-quote--work">{% if ex.work_quote %}{{ ex.work_quote|linebreaksbr }}{% else %}<span class="muted">—</span>{% endif %}</blockquote>
+              </div>
+              <div class="report-quote-block">
+                <h4 class="subheading">Оригинальный отрывок источника</h4>
+                <blockquote class="report-quote report-quote--source">{% if ex.source_quote %}{{ ex.source_quote|linebreaksbr }}{% else %}<span class="muted">—</span>{% endif %}</blockquote>
+              </div>
+            </div>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p class="empty-inline">Совпавших фрагментов не найдено.</p>
+    {% endif %}
+  </section>
+
+  <div class="page-foot">
+    <a class="back-link back-link--bottom" href="{{ back_url|default:'/works/' }}">← {{ back_label|default:"Назад" }}</a>
+  </div>
+{% endblock %}

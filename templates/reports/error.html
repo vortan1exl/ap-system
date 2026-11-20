@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}{{ error_title|default:"Ошибка" }} — Проверка уникальности работ{% endblock %}
+{% block extra_head %}{% include 'reports/_report_styles.html' %}{% endblock %}
+{% block content %}
+  <div class="card empty-state report-error" role="alert">
+    <p class="eyebrow">{% if error_status %}Код ответа: {{ error_status }}{% else %}Сообщение{% endif %}</p>
+    <h1>{{ error_title|default:"Что-то пошло не так" }}</h1>
+    <p>{{ error_message|default:"Запрошенное действие недоступно." }}</p>
+    <div class="report-error-actions">
+      {% if back_url %}
+        <a class="btn btn-primary" href="{{ back_url }}">{{ back_label|default:"Назад" }}</a>
+      {% endif %}
+      {% if work %}
+        <a class="btn btn-secondary" href="/works/{{ work.id }}/">К работе</a>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

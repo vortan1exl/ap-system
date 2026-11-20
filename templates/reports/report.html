@@ -1,0 +1,306 @@
+{% extends 'base.html' %}
+{% block title %}Отчёт о проверке: {{ report.title|default:work.title }} — Проверка уникальности работ{% endblock %}
+{% block extra_head %}{% include 'reports/_report_styles.html' %}{% endblock %}
+{% block content %}
+  {% if can_decide %}
+    <a class="back-link" href="/teacher/works/">← К работам студентов</a>
+  {% else %}
+    <a class="back-link" href="/works/">← К моим работам</a>
+  {% endif %}
+
+  <div class="page-head">
+    <div class="page-head-main">
+      <p class="eyebrow">Отчёт о проверке уникальности</p>
+      <h1>{{ report.title|default:work.title }}</h1>
+      <p class="page-lead">
+        {{ report.student_name }}{% if report.group_code %} · группа {{ report.group_code }}{% endif %}{% if report.kind_display %} · {{ report.kind_display }}{% endif %}{% if report.discipline %} · {{ report.discipline }}{% endif %}
+      </p>
+      <p class="muted report-meta-line">
+        Проверено: {{ report.checked_at|default:"—" }} · Область поиска: {{ report.search_area }} · Файл: {{ report.file_name|default:"—" }}
+        {% if report.algorithm_version %} · алгоритм: {{ report.algorithm_version }}{% endif %}
+      </p>
+    </div>
+    <div class="page-head-actions no-print">
+      <a class="btn btn-primary" href="/works/{{ work.id }}/report.pdf">Скачать отчёт в PDF</a>
+      <a class="btn btn-secondary" href="/works/{{ work.id }}/">К работе</a>
+    </div>
+  </div>
+
+  {# --- Итоги: уникальность, заимствования, сведения о работе ---------------- #}
+  <section class="report-summary" aria-label="Итоги проверки">
+    <div class="report-score report-score--uniq">
+      <span class="report-score-label">Уникальность</span>
+      <span class="report-score-value">{{ report.uniqueness_display }}</span>
+      <span class="report-score-note">{{ report.uniqueness }}% · {{ report.uniqueness_bp }} б.п. из 10000</span>
+    </div>
+    <div class="report-score report-score--borrowed">
+      <span class="report-score-label">Заимствования</span>
+      <span class="report-score-value">{{ report.borrowed_display }}</span>
+      <span class="report-score-note">{{ report.borrowed }}% · {{ report.borrowed_bp }} б.п. из 10000</span>
+    </div>
+    <div class="report-summary-info">
+      <dl class="meta-grid">
+        <div class="meta-item">
+          <dt>Студент</dt>
+          <dd>{{ report.student_name|default:"—" }}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>Группа</dt>
+          <dd>{{ report.group_code|default:"—" }}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>Дата проверки</dt>
+          <dd>{{ report.checked_at|default:"—" }}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>Область поиска</dt>
+          <dd>{{ report.search_area }}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>Тип работы</dt>
+          <dd>{{ report.kind_display|default:"—" }}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>Дисциплина</dt>
+          <dd>{% if report.discipline %}{{ report.discipline }}{% else %}<span class="muted">не указана</span>{% endif %}</dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+  {# --- Источники ------------------------------------------------------------ #}
+  <section class="card" aria-labelledby="sources-heading">
+    <div class="card-head">
+      <h2 id="sources-heading">Источники</h2>
+      <span class="badge badge-neutral">Область поиска: {{ report.search_area }}</span>
+    </div>
+    {% if report.sources %}
+      <div class="table-wrap">
+        <table class="table report-sources-table">
+          <thead>
+            <tr>
+              <th scope="col">№</th>
+              <th scope="col">Источник</th>
+              <th scope="col">Ссылка</th>
+              <th scope="col" class="num">Доля</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for source in report.sources %}
+              <tr>
+                <td class="cell-nowrap">{{ forloop.counter }}</td>
+                <td>
+                  <span class="report-source-title">{{ source.title }}</span>
+                  <span class="cell-sub">{{ source.code }}{% if source.match_count %} · совпадений: {{ source.match_count }}{% endif %}</span>
+                </td>
+                <td class="report-source-url">
+                  {% if source.link_url %}
+                    <a href="{{ source.link_url }}"{% if not source.is_local %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ source.url|default:source.code }}</a>
+                  {% else %}
+                    {{ source.url|default:"—" }}
+                  {% endif %}
+                </td>
+                <td class="num"><strong>{{ source.share_display }}</strong></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="3" class="report-total-label">
+                Сумма долей источников: {{ report.borrowed_display }} · уникальность: {{ report.uniqueness_display }} · итого: 100%
+              </td>
+              <td class="num"><strong>{{ report.borrowed_display }}</strong></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p class="report-sum-note muted">
+        Доли показывают вклад каждого источника в заимствованный объём. Сумма долей источников и уникальности составляет ровно 100%.
+        Ссылка на локальный источник открывает только совпавшие фрагменты и доступна пользователям, которые могут видеть работу.
+      </p>
+    {% else %}
+      <p class="empty-inline">Совпадений не найдено — ни один источник локальной базы не дал совпадений с работой, поэтому список источников пуст.</p>
+    {% endif %}
+  </section>
+
+  {# --- Текст работы с выделениями ------------------------------------------- #}
+  <section class="card" aria-labelledby="text-heading">
+    <div class="card-head">
+      <h2 id="text-heading">Текст работы с выделениями</h2>
+      <div class="report-legend" aria-label="Обозначения выделений">
+        <span class="report-legend-item"><span class="report-swatch report-swatch--exact" aria-hidden="true"></span>Прямое совпадение</span>
+        <span class="report-legend-item"><span class="report-swatch report-swatch--paraphrase" aria-hidden="true"></span>Предполагаемое перефразирование</span>
+      </div>
+    </div>
+    {% if report.highlight_segments %}
+      <div class="report-text" lang="ru">{% for seg in report.highlight_segments %}{% if seg.kind == 'exact' %}<a class="report-hl report-hl--exact" id="hl-{{ seg.match_id }}" href="#match-{{ seg.match_id }}" title="Прямое совпадение №{{ seg.citation_number }} — перейти к цитате">{{ seg.text }}</a>{% elif seg.kind == 'paraphrase' %}<a class="report-hl report-hl--paraphrase" id="hl-{{ seg.match_id }}" href="#match-{{ seg.match_id }}" title="Предполагаемое перефразирование №{{ seg.citation_number }} — перейти к цитате">{{ seg.text }}</a>{% else %}{{ seg.text }}{% endif %}{% endfor %}</div>
+      <p class="report-sum-note muted">
+        Нажмите на выделенный фрагмент (или перейдите к нему клавишей Tab и нажмите Enter), чтобы перейти к соответствующей цитате и оригинальному отрывку источника. Цвет и подпись различают прямые совпадения и предполагаемые перефразирования.
+      </p>
+      {% if not report.included_matches %}
+        <p class="report-empty-note muted" role="status">Совпадений не найдено — текст показан без выделений.</p>
+      {% endif %}
+    {% else %}
+      <p class="empty-inline">Текст работы отсутствует или не извлечён — выделять нечего.</p>
+    {% endif %}
+  </section>
+
+  {# --- Найденные совпадения и цитаты ---------------------------------------- #}
+  <section class="card" aria-labelledby="matches-heading">
+    <div class="card-head">
+      <h2 id="matches-heading">Найденные совпадения</h2>
+      {% if report.included_matches %}
+        <span class="muted">Учтено совпадений: {{ report.included_matches|length }}</span>
+      {% endif %}
+    </div>
+    {% if report.included_matches %}
+      <ol class="report-citations">
+        {% for match in report.included_matches %}
+          <li class="report-citation{% if match.kind == 'paraphrase' %} report-citation--paraphrase{% endif %}" id="match-{{ match.id }}">
+            <div class="report-citation-head">
+              <h3>
+                Совпадение №{{ match.citation_number }}
+                <span class="badge {% if match.kind == 'exact' %}badge-exact{% else %}badge-paraphrase{% endif %}">{{ match.kind_display }}</span>
+              </h3>
+              <a class="report-citation-back no-print" href="#hl-{{ match.id }}">↑ К тексту</a>
+            </div>
+            <p class="report-citation-meta muted">
+              Источник: <a href="/sources/{{ match.source_code|urlencode }}/">{{ match.source_code }}</a> — {{ match.source_title }}
+              · слова работы: {{ match.work_span.0 }}–{{ match.work_span.1 }}
+              · слова источника: {{ match.source_span.0 }}–{{ match.source_span.1 }}
+              {% if match.similarity_display %} · сходство: {{ match.similarity_display }}{% endif %}
+              {% if match.source_share_bp %} · доля источника: {{ match.source_share_bp }} б.п.{% endif %}
+            </p>
+            <div class="report-quotes">
+              <div class="report-quote-block">
+                <h4 class="subheading">Цитата из работы</h4>
+                <blockquote class="report-quote report-quote--work">{% if match.work_quote %}{{ match.work_quote|linebreaksbr }}{% else %}<span class="muted">—</span>{% endif %}</blockquote>
+              </div>
+              <div class="report-quote-block">
+                <h4 class="subheading">Цитата из источника</h4>
+                <blockquote class="report-quote report-quote--source">{% if match.source_quote %}{{ match.source_quote|linebreaksbr }}{% else %}<span class="muted">—</span>{% endif %}</blockquote>
+              </div>
+            </div>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <div class="report-empty" role="status">
+        <p><strong>Совпадений не найдено.</strong></p>
+        <p>Работа уникальна относительно локальной базы источников: ни один активный источник не дал прямых или предполагаемых перефразированных совпадений. Текст работы показан полностью без выделений.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  {# --- Решение преподавателя и передача в ИС --------------------------------- #}
+  <section class="card decision-card{% if decision %}{% if decision.decision == 'admitted' %} is-admitted{% else %} is-revision{% endif %}{% else %} is-pending{% endif %}" aria-labelledby="decision-heading" id="decision">
+    <div class="card-head">
+      <h2 id="decision-heading">Решение по работе</h2>
+      <span class="badge {% if decision %}{% if decision.decision == 'admitted' %}badge-admitted{% else %}badge-revision_required{% endif %}{% else %}badge-neutral{% endif %}">{{ decision_state_display }}</span>
+    </div>
+
+    {% if decision %}
+      <p class="decision-meta muted">
+        {% if decision_teacher_display %}Преподаватель: {{ decision_teacher_display }}{% endif %}
+        {% if decision_updated_display %} · обновлено: {{ decision_updated_display }}{% endif %}
+        · ревизия: {{ decision.revision }}
+      </p>
+      {% if decision.comment %}
+        <div class="decision-comment">
+          <h3 class="subheading">Комментарий преподавателя</h3>
+          <p class="comment-text">{{ decision.comment|linebreaksbr }}</p>
+        </div>
+      {% else %}
+        <p class="muted">Комментарий не указан.</p>
+      {% endif %}
+    {% else %}
+      <p class="muted">
+        {% if can_decide %}
+          Решение ещё не принято. Выберите решение и при необходимости добавьте комментарий — студент увидит сохранённые значения после обновления страницы.
+        {% else %}
+          Решение ещё не принято. Преподаватель сохранит решение после проверки работы; студент увидит его здесь в режиме только для чтения.
+        {% endif %}
+      </p>
+    {% endif %}
+
+    {% if can_decide %}
+      {% if form_error %}
+        <div class="alert alert-error" role="alert"><strong>Не удалось сохранить решение.</strong> {{ form_error }}</div>
+      {% endif %}
+      <form class="form report-decision-form" method="post" action="/works/{{ work.id }}/decision/">
+        {% csrf_token %}
+        <fieldset class="report-fieldset">
+          <legend>Решение преподавателя<span class="req-mark" aria-hidden="true">*</span></legend>
+          <div class="report-choices">
+            {% for value, label in decision_choices %}
+              <label class="report-choice">
+                <input type="radio" name="decision" value="{{ value }}" required{% if value == current_decision %} checked{% endif %}>
+                <span class="report-choice-body">
+                  <span class="report-choice-label">{{ label }}</span>
+                  <span class="report-choice-hint">{% if value == 'admitted' %}Работа допускается к защите; студент увидит допуск и комментарий.{% else %}Работа возвращается студенту на доработку; студент увидит замечания.{% endif %}</span>
+                </span>
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <div class="form-field">
+          <label for="id_comment">Комментарий <span class="field-optional">необязательно</span></label>
+          <textarea id="id_comment" name="comment" rows="4" placeholder="Например: Заимствования оформлены корректно">{{ current_comment }}</textarea>
+          <p class="form-hint">Комментарий увидит студент. В тестовую ИС передаётся только снимок решения без исходного текста работы. Повторное сохранение того же решения и комментария не создаёт новую ревизию.</p>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Сохранить решение</button>
+          <a class="btn btn-secondary" href="/works/{{ work.id }}/report.pdf">Скачать отчёт в PDF</a>
+        </div>
+      </form>
+    {% else %}
+      {% if decision %}
+        <p class="report-sum-note muted">Решение сохранено преподавателем и доступно только для чтения. Студент не может изменить решение.</p>
+      {% else %}
+        <p class="report-sum-note muted">Решение пока не сохранено; студент не может изменить решение — оно появится здесь после сохранения преподавателем.</p>
+      {% endif %}
+    {% endif %}
+
+    {% if is_teacher or is_staff_role %}
+      <div class="delivery-row">
+        <span class="delivery-label">Передача решения в тестовую ИС:</span>
+        {% if delivery %}
+          {% if delivery.state == 'delivered' %}
+            <span class="badge badge-delivered">Передано</span>
+          {% elif delivery.state == 'failed' %}
+            <span class="badge badge-failed">Ошибка отправки</span>
+          {% else %}
+            <span class="badge badge-pending">Ожидает отправки</span>
+          {% endif %}
+          <span class="muted delivery-revision">
+            ревизия {{ delivery.revision }}{% if delivery.last_http is not None %} · HTTP {{ delivery.last_http }}{% endif %}{% if delivery.attempts %} · попыток: {{ delivery.attempts }}{% endif %}{% if delivery_updated_display %} · {{ delivery_updated_display }}{% endif %}
+          </span>
+        {% else %}
+          <span class="badge badge-neutral">Ожидает решения</span>
+          <span class="muted delivery-revision">доставка появится после сохранения решения</span>
+        {% endif %}
+      </div>
+      {% if delivery and delivery.state == 'pending' %}
+        <p class="report-delivery-note muted">
+          Тестовая ИС недоступна или ещё не ответила — решение сохранено и остаётся в очереди на отправку. После восстановления ИС выполните
+          <code>manage.py send_pending</code> (или повторите отправку) — состояние изменится на «Передано».
+        </p>
+      {% endif %}
+    {% endif %}
+  </section>
+
+  <div class="page-foot no-print">
+    {% if can_decide %}
+      <a class="back-link back-link--bottom" href="/teacher/works/">← К работам студентов</a>
+    {% else %}
+      <a class="back-link back-link--bottom" href="/works/">← К моим работам</a>
+    {% endif %}
+    <div class="page-head-actions">
+      {% if is_staff_role %}
+        <a class="btn btn-secondary btn-sm" href="/integration/journal/">Журнал тестовой ИС</a>
+      {% endif %}
+      <a class="btn btn-primary" href="/works/{{ work.id }}/report.pdf">Скачать отчёт в PDF</a>
+      <a class="btn btn-secondary btn-sm" href="/works/{{ work.id }}/">К работе</a>
+    </div>
+  </div>
+{% endblock %}
