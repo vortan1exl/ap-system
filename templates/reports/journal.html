@@ -1,0 +1,94 @@
+{% extends 'base.html' %}
+{% block title %}Журнал тестовой ИС — Проверка уникальности работ{% endblock %}
+{% block extra_head %}{% include 'reports/_report_styles.html' %}{% endblock %}
+{% block content %}
+  <a class="back-link" href="{{ back_url|default:'/teacher/works/' }}">← {{ back_label|default:"К работам студентов" }}</a>
+
+  <div class="page-head">
+    <div class="page-head-main">
+      <p class="eyebrow">Интеграция · только для сотрудников</p>
+      <h1>Журнал тестовой информационной системы</h1>
+      <p class="page-lead">
+        Сюда записываются снимки решений, полученные тестовой ИС (university-mock) по <code>POST /api/results</code>.
+        Передаются только идентификатор работы, проценты, дата проверки, решение и ревизия — без исходного текста работы.
+        Повторный ключ идемпотентности не создаёт новую строку, а увеличивает счётчик дублей.
+      </p>
+      <p class="muted report-meta-line">
+        Файл журнала: <code>{{ journal_path }}</code> · записей: {{ journal|length }}
+        {% if not journal_exists %} · файл ещё не создан — стенд не запускался{% endif %}
+      </p>
+    </div>
+    <div class="page-head-actions no-print">
+      <a class="btn btn-secondary" href="/teacher/works/">К работам студентов</a>
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="journal-heading">
+    <div class="card-head">
+      <h2 id="journal-heading">Полученные результаты</h2>
+      <span class="badge badge-neutral">Только staff</span>
+    </div>
+    {% if journal %}
+      <div class="table-wrap">
+        <table class="table report-journal-table">
+          <thead>
+            <tr>
+              <th scope="col">№</th>
+              <th scope="col">Работа (UUID)</th>
+              <th scope="col">Рев.</th>
+              <th scope="col">Решение</th>
+              <th scope="col" class="num">Уникальность</th>
+              <th scope="col" class="num">Заимств.</th>
+              <th scope="col">Проверено</th>
+              <th scope="col">Получено</th>
+              <th scope="col" class="num">HTTP</th>
+              <th scope="col" class="num">Дубли</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in journal %}
+              <tr>
+                <td class="cell-nowrap">{{ row.id }}</td>
+                <td>
+                  <code class="report-journal-uuid">{{ row.work_id }}</code>
+                  <span class="cell-sub">ключ: {{ row.idempotency_key }}</span>
+                </td>
+                <td class="cell-nowrap">{{ row.revision }}</td>
+                <td>
+                  <span class="badge {% if row.decision == 'admitted' %}badge-admitted{% else %}badge-revision_required{% endif %}">{{ row.decision_display }}</span>
+                </td>
+                <td class="num"><strong>{{ row.uniqueness_display }}</strong></td>
+                <td class="num">{{ row.borrowed_display }}</td>
+                <td class="cell-nowrap">
+                  {% if row.checked_at_display %}{{ row.checked_at_display }}{% else %}{{ row.checked_at }}{% endif %}
+                  <span class="cell-sub">{{ row.checked_at }}</span>
+                </td>
+                <td class="cell-nowrap">
+                  {% if row.received_at_display %}{{ row.received_at_display }}{% else %}{{ row.received_at }}{% endif %}
+                  {% if row.duplicates %}<span class="cell-sub">дубль: {{ row.last_duplicate_display }}</span>{% endif %}
+                </td>
+                <td class="num">
+                  <span class="badge {% if row.response_code == 200 %}badge-delivered{% else %}badge-failed{% endif %}">{{ row.response_code }}</span>
+                </td>
+                <td class="num">{{ row.duplicates }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="report-sum-note muted">
+        Новые записи появляются здесь после сохранения решения преподавателем (или после команды <code>manage.py send_pending</code>).
+        Журнал доступен только сотрудникам; студенты и преподаватели без прав staff получают отказ.
+      </p>
+    {% else %}
+      <div class="report-empty" role="status">
+        <p><strong>Журнал пуст.</strong></p>
+        <p>Запустите тестовую ИС командой <code>.\.venv\Scripts\python.exe integration\mock_server.py</code> и сохраните решение преподавателя по проверенной работе — запись появится в журнале.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <div class="page-foot no-print">
+    <a class="back-link back-link--bottom" href="{{ back_url|default:'/teacher/works/' }}">← {{ back_label|default:"К работам студентов" }}</a>
+  </div>
+{% endblock %}
