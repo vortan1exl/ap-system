@@ -1,0 +1,105 @@
+# Minimal Docker Compose for the prototype: TWO services only --
+#   web  : Django + SQLite + runserver (built from this directory)
+#   mock : standalone mock of the university IS (same image, different command)
+#
+# NOT included (variant 1): PostgreSQL, Nginx, worker/queue. SQLite lives in a
+# named volume, uploads in another, and the mock journal in a third volume
+# shared by both services.
+#
+# Usage (Docker Desktop / Linux containers, from the project root):
+#   docker compose build
+#   docker compose up -d
+#   docker compose ps
+#   docker compose down            # keeps named volumes (db/media/journal)
+#   docker compose down -v         # full reset of the demo data
+#   docker compose up -d --no-build --pull never   # offline restart
+#
+# Optional host overrides: copy .env.example to .env (WEB_PORT, MOCK_PORT,
+# DJANGO_SECRET_KEY). Defaults match the documentation: web 8000, mock 8090.
+
+name: ap-system
+
+services:
+  # -------------------------------------------------------------------------
+  # Mock university IS: stdlib http.server + SQLite journal.
+  # Binds 0.0.0.0 INSIDE the container network only so `web` can reach it at
+  # http://mock:8090; the host port is published on 127.0.0.1 only.
+  # MOCK_IS_ALLOW_NON_LOOPBACK=1 is an explicit opt-in: the mock still
+  # refuses non-loopback binds on the host unless that variable is set.
+  # Reuses the image built by the `web` service (same Dockerfile; Compose
+  # builds once, so both services run exactly the same image tag).
+  # -------------------------------------------------------------------------
+  mock:
+    image: ap-system-prototype:local
+    pull_policy: never
+    command: ["python", "integration/mock_server.py"]
+    environment:
+      MOCK_IS_HOST: "0.0.0.0"
+      MOCK_IS_PORT: "8090"
+      MOCK_IS_JOURNAL: "/data/journal/journal.sqlite3"
+      MOCK_IS_ALLOW_NON_LOOPBACK: "1"
+    volumes:
+      - journal-data:/data/journal
+    ports:
+      - "127.0.0.1:${MOCK_PORT:-8090}:8090"
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3); sys.exit(0 if r.status == 200 else 1)"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------------
+  # Web: Django dev server with local SQLite. The entrypoint runs migrations,
+  # an idempotent demo seed (DEMO=1) and `runserver 0.0.0.0:8000 --noreload`.
+  # DEBUG=1 is required here so runserver serves /static/ (local CSS/JS only).
+  # -------------------------------------------------------------------------
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ap-system-prototype:local
+    command: ["web"]
+    environment:
+      DEMO: "1"
+      DEMO_ADMIN: "1"
+      DJANGO_DEBUG: "1"
+      DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:-django-insecure-docker-demo-only-change-me}"
+      DJANGO_ALLOWED_HOSTS: "127.0.0.1,localhost,web,[::1],testserver"
+      SQLITE_DB_PATH: "/data/db/db.sqlite3"
+      MEDIA_ROOT: "/data/media"
+      MOCK_IS_URL: "http://mock:8090/api/results"
+      MOCK_IS_TIMEOUT: "3"
+      # Shared with `mock` so the staff journal page (/integration/journal/)
+      # reads the same SQLite journal file the mock writes.
+      MOCK_IS_JOURNAL: "/data/journal/journal.sqlite3"
+    volumes:
+      - db-data:/data/db
+      - media-data:/data/media
+      - journal-data:/data/journal
+    ports:
+      - "${WEB_PORT:-8000}:8000"
+    depends_on:
+      mock:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/health/', timeout=3); sys.exit(0 if r.status == 200 else 1)"
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  media-data:
+  journal-data:

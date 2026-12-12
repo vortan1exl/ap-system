@@ -1,0 +1,44 @@
+# Runtime dependencies for the prototype, pinned to the versions verified in
+# the workspace .venv (Windows, Python 3.13). Transitive dependencies are
+# pinned too so the Docker image matches the tested host environment.
+#
+# Install at image build time only:
+#     pip install --no-cache-dir --requirement requirements.txt
+#
+# pytest and its development-only dependencies are intentionally excluded.
+
+# --- Django -----------------------------------------------------------------
+Django==5.2.20
+asgiref==3.14.0
+sqlparse==0.6.1
+tzdata==2026.6
+
+# --- DOCX extraction --------------------------------------------------------
+python-docx==1.2.0
+lxml==6.2.1
+typing_extensions==4.16.0
+
+# --- PDF extraction (PyMuPDF and its declared runtime dependencies) ---------
+pymupdf==2.3
+networkx==3.7
+numpy==2.5.5
+onnxruntime==1.32.0
+PyYAML==6.0.5
+pymupdf-layout==2.3
+pymupdf4llm==2.3
+psutil==7.2.2
+tabulate==0.10.0
+flatbuffers==26.12.11
+packaging==26.4
+protobuf==7.37.1
+
+# --- PDF report generation (ReportLab) --------------------------------------
+reportlab==5.1.3
+pillow==13.0.0
+charset-normalizer==3.5.3
+
+# --- Russian lemmatisation (pymorphy3; dictionary wheel is bundled) ---------
+pymorphy3==2.0.6
+dawg2-python==0.9.0
+pymorphy3-dicts-ru==2.4.417150.4580142
+setuptools==84.2.1

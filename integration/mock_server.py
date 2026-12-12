@@ -7,8 +7,16 @@ No Django imports, so it can be started from any working directory:
     .\\.venv\\Scripts\\python.exe integration\\mock_server.py
 
 Environment variables:
-    MOCK_IS_HOST      loopback host to bind (default ``127.0.0.1``; only
-                      loopback addresses are accepted)
+    MOCK_IS_HOST      bind host (default ``127.0.0.1``; only loopback
+                      addresses are accepted unless
+                      ``MOCK_IS_ALLOW_NON_LOOPBACK=1`` is set explicitly,
+                      e.g. ``MOCK_IS_HOST=0.0.0.0`` inside a Docker network)
+    MOCK_IS_ALLOW_NON_LOOPBACK
+                      opt-in flag (``1``/``true``/``yes``/``on``, default
+                      off) allowing a non-loopback MOCK_IS_HOST. Never set
+                      it for a host-run mock; Docker Compose sets it for the
+                      `mock` container only, whose port is published on
+                      127.0.0.1.
     MOCK_IS_PORT      port (default ``8090``)
     MOCK_IS_JOURNAL   SQLite journal path (default ``mock_is/journal.sqlite3``
                       under the project root; relative values are resolved
@@ -50,6 +58,7 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8090
 DEFAULT_JOURNAL = "mock_is/journal.sqlite3"
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+TRUTHY_VALUES = {"1", "true", "yes", "on", "да"}
 
 REQUIRED_FIELDS = (
     "work_id",
@@ -69,14 +78,27 @@ _LOG_LOCK = threading.Lock()
 # ---------------------------------------------------------------------------
 # Configuration / database
 # ---------------------------------------------------------------------------
+def allow_non_loopback() -> bool:
+    """Explicit opt-in for binding the mock outside loopback (container use)."""
+    raw = (os.environ.get("MOCK_IS_ALLOW_NON_LOOPBACK") or "").strip().lower()
+    return raw in TRUTHY_VALUES
+
+
 def get_host() -> str:
     host = (os.environ.get("MOCK_IS_HOST") or DEFAULT_HOST).strip()
-    if host not in LOOPBACK_HOSTS:
-        raise SystemExit(
-            f"mock-is: MOCK_IS_HOST={host!r} запрещён: сервер слушает только "
-            f"loopback ({', '.join(sorted(LOOPBACK_HOSTS))})."
-        )
-    return "127.0.0.1" if host == "localhost" else host
+    if host in LOOPBACK_HOSTS:
+        return "127.0.0.1" if host == "localhost" else host
+    if allow_non_loopback() and host:
+        # Container network only (docker-compose.yml sets 0.0.0.0 together
+        # with MOCK_IS_ALLOW_NON_LOOPBACK=1 and publishes the port on
+        # 127.0.0.1). On the host the default remains loopback-only.
+        return host
+    raise SystemExit(
+        f"mock-is: MOCK_IS_HOST={host!r} запрещён: сервер слушает только "
+        f"loopback ({', '.join(sorted(LOOPBACK_HOSTS))}). Для явного "
+        f"разрешения не-loopback привязки (например, в Docker) установите "
+        f"MOCK_IS_ALLOW_NON_LOOPBACK=1."
+    )
 
 
 def get_port() -> int:
@@ -600,7 +622,8 @@ def main(argv=None) -> int:
             print(
                 "Использование: python integration/mock_server.py "
                 "[--host 127.0.0.1] [--port 8090] [--journal mock_is/journal.sqlite3]\n"
-                "Переменные окружения: MOCK_IS_HOST, MOCK_IS_PORT, MOCK_IS_JOURNAL."
+                "Переменные окружения: MOCK_IS_HOST, MOCK_IS_ALLOW_NON_LOOPBACK, "
+                "MOCK_IS_PORT, MOCK_IS_JOURNAL."
             )
             return 0
         print(f"mock-is: неизвестный аргумент {arg!r}", file=sys.stderr)

@@ -1,14 +1,14 @@
 # Проверка уникальности студенческих работ — рабочий учебный макет
 
-Локальный демонстрационный прототип на Django 5.2 + SQLite. Работает без Docker, PostgreSQL, Nginx, Redis и без интернета во время показа. Сравнение идёт с локальной базой источников; внешняя ИС университета заменена локальным mock-сервисом.
+Локальный демонстрационный прототип на Django 5.2 + SQLite. Работает без Docker, PostgreSQL, Nginx, Redis и без интернета во время показа. Сравнение идёт с локальной базой источников; внешняя ИС университета заменена локальным mock-сервисом. Дополнительно есть минимальный вариант в Docker Compose (`web` + `mock`, без PostgreSQL/Nginx/воркера) — см. раздел «Запуск в Docker (веб + mock ИС)».
 
 Это не промышленная сборка из отчётов: реализована необходимая база (рабочий сквозной сценарий), а не полный стенд приёмки. Список ограничений — ниже.
 
 ## Требования и окружение
 
-- Windows, виртуальное окружение `.venv` в корне проекта: Django 5.2.20, python-docx, pymupdf, reportlab, pymorphy3, pytest.
+- Windows, виртуальное окружение `.venv` в корне проекта: Django 5.2.20, python-docx, pymupdf, reportlab, pymorphy3, pytest (рабочие версии зафиксированы в `requirements.txt`).
 - Команды выполняются из `D:\SSAU\ap-system` в PowerShell. Для вывода с кириллицей: `$env:PYTHONUTF8='1'`.
-- Docker не требуется.
+- Docker не требуется для локального запуска. Для контейнерного варианта нужен Docker Desktop (Linux-контейнеры); интернет — только на этапе сборки образа.
 
 ## Быстрый запуск
 
@@ -45,10 +45,81 @@ $env:DEMO='1'
 | `DJANGO_DEBUG` | `1` | `0` — выключить DEBUG |
 | `DJANGO_SECRET_KEY` | демо-ключ | ключ Django (локально) |
 | `DJANGO_ALLOWED_HOSTS` | `127.0.0.1,localhost,[::1],testserver` | хосты |
+| `MEDIA_ROOT` | `media` (в корне проекта) | каталог загруженных файлов; в Docker — `/data/media` |
 | `MOCK_IS_URL` | `http://127.0.0.1:8090/api/results` | адрес mock ИС |
 | `MOCK_IS_TIMEOUT` | `3` | таймаут доставки, с |
-| `MOCK_IS_HOST`, `MOCK_IS_PORT`, `MOCK_IS_JOURNAL` | `127.0.0.1`, `8090`, `mock_is/journal.sqlite3` | настройки mock-сервера |
+| `MOCK_IS_HOST`, `MOCK_IS_PORT`, `MOCK_IS_JOURNAL` | `127.0.0.1`, `8090`, `mock_is/journal.sqlite3` | настройки mock-сервера; `MOCK_IS_JOURNAL` читает и staff-страница журнала `/integration/journal/` |
+| `MOCK_IS_ALLOW_NON_LOOPBACK` | — | `1` разрешает mock слушать не-loopback адрес (используется только контейнером `mock` в Compose; на хосте не задавать) |
 | `SQLITE_DB_PATH` | `db.sqlite3` | путь SQLite (для изолированных прогонов) |
+
+## Запуск в Docker (веб + mock ИС)
+
+Минимальный вариант контейнеризации: два сервиса из одного образа `ap-system-prototype:local` — `web` (Django + SQLite + `runserver`) и `mock` (тестовый mock ИС). PostgreSQL, Nginx и отдельный воркер/очередь не входят. Локальный запуск через `.venv` (см. выше) продолжает работать и ничего не требует от Docker.
+
+Требования: Docker Desktop с Linux-контейнерами и свободные порты `8000`/`8090` на хосте. Интернет нужен только при первой сборке образа (загрузка Python-зависимостей из `requirements.txt`); во время работы внешняя сеть не требуется.
+
+```powershell
+Set-Location D:\SSAU\ap-system
+
+# Сборка образа: python:3.13-slim + зависимости из requirements.txt
+docker compose build
+
+# Запуск: web — http://127.0.0.1:8000, mock — http://127.0.0.1:8090
+docker compose up -d
+docker compose ps
+
+# Логи и состояние
+docker compose logs -f web
+docker compose logs -f mock
+
+# Остановка: именованные тома (БД, media, журнал) сохраняются
+docker compose down
+
+# Повторный запуск без сборки и без обращения к реестру (офлайн-режим)
+docker compose up -d --no-build --pull never
+
+# Полный сброс демо-данных: удалить тома БД/media/журнала
+docker compose down -v
+```
+
+Что происходит при старте:
+
+- `mock` стартует первым и проходит healthcheck `GET http://127.0.0.1:8090/health`; `web` ждёт его (`depends_on: condition: service_healthy`).
+- `web` запускается через `docker-entrypoint.sh`: `manage.py migrate --noinput` → идемпотентный `manage.py seed_demo` (при `DEMO=1`) → `manage.py runserver 0.0.0.0:8000 --noreload`. Повторный старт не создаёт дублей (пользователи, группы, источник `src_112`, шинглы, работы и решения сохраняются).
+- `web` ходит в mock по внутренней сети Compose: `MOCK_IS_URL=http://mock:8090/api/results`. Наружу порт mock проброшен только на loopback: `127.0.0.1:8090` (`/health`, `/journal`), порт web — `8000`.
+- Mock по умолчанию (хост-запуск) слушает только loopback. В контейнере он слушает `0.0.0.0` только потому, что Compose явно задаёт `MOCK_IS_ALLOW_NON_LOOPBACK=1`; без этого флага не-loopback адрес по-прежнему запрещён.
+- `web` и `mock` монтируют общий том журнала, поэтому staff-страница `/integration/journal/` читает те же записи, что пишет mock.
+
+Адреса и доступы:
+
+- `http://127.0.0.1:8000/` — вход, `/health/`, `/login/`, `/works/`, `/teacher/works/`, `/integration/journal/` (staff), `/admin/`;
+- `http://127.0.0.1:8090/health` и `http://127.0.0.1:8090/journal` — health и JSON-журнал mock ИС;
+- демо-пользователи те же, что в таблице «Демо-доступы» ниже (`student_test01` / `Test#2026`, `teacher_test01` / `Teach#2026`, `admin` / `Admin#2026`). `admin` создаётся, пока `DEMO_ADMIN` не равен `0`.
+
+Данные и тома (проект Compose — `ap-system`):
+
+| Том | Точка монтирования | Что хранится |
+|---|---|---|
+| `ap-system_db-data` | `/data/db` | `db.sqlite3`: пользователи, группы, работы, проверки, решения, доставки |
+| `ap-system_media-data` | `/data/media` | загруженные файлы работ (`works/<uuid>/...`) |
+| `ap-system_journal-data` | `/data/journal` | журнал mock ИС `journal.sqlite3` (общий для `web` и `mock`) |
+
+`docker compose down` (без `-v`) тома не удаляет: после `docker compose up -d` работы, решения, журнал и источник на месте (проверено также в офлайн-режиме `--no-build --pull never`). Сброс только демо-данных — `docker compose down -v` и снова `docker compose up -d`.
+
+Сквозная проверка по HTTP против запущенных контейнеров (только стандартная библиотека Python, без зависимостей проекта):
+
+```powershell
+$env:PYTHONUTF8='1'
+.\.venv\Scripts\python.exe scripts\docker_smoke.py
+# можно и системным Python 3:
+# python scripts\docker_smoke.py
+```
+
+Скрипт входит студентом через форму `/login/`, загружает `ref_05.docx` (78%), `ref_05.pdf` (78%), `ref_17.docx` (71%) и `original_01.docx` (100%), проверяет отчёт/PDF, решение преподавателя, запись в журнале mock ИС (HTTP 200) и режим «только чтение» для студента; печатает `PASS`/`FAIL` и возвращает код 0/1. При необходимости адреса переопределяются: `--base-url`, `--mock-url`.
+
+Опциональные переопределения (файл `.env` рядом с `docker-compose.yml`, образец — `.env.example`): `WEB_PORT`, `MOCK_PORT`, `DJANGO_SECRET_KEY`. Значения по умолчанию: `8000`, `8090` и демо-ключ.
+
+Устройство образа: `Dockerfile` (база `python:3.13-slim`, зависимости ставятся при сборке из `requirements.txt`), `docker-entrypoint.sh` (CRLF-безопасный запуск web), `.dockerignore` (исключены `.venv`, `.git`, `.tmp`, `db.sqlite3`, `media`, `mock_is`, кеши, `.env` и `tests`). В образ копируются код, `templates/`, `static/`, `reports/fonts/`, `docs/demo/sources/src_112.txt`, `scripts/` и демо-входы; встроенные шрифты DejaVu из `reports/fonts/` используются для PDF, шрифты Windows не нужны.
 
 ## Демо-доступы
 
@@ -91,6 +162,9 @@ $env:PYTHONUTF8='1'
 
 # Статическая проверка отсутствия хардкода и внешних ссылок
 .\.venv\Scripts\python.exe scripts\adversarial_scan.py
+
+# Сквозная проверка контейнеров по HTTP (когда стек запущен: docker compose up -d)
+.\.venv\Scripts\python.exe scripts\docker_smoke.py
 ```
 
 `run_demo.py` проходит DEMO.md: `ref_05.docx` и `ref_05.pdf` — 3 прямых совпадения с `src_112`, 78% уникальности / 22% заимствований; `ref_17.docx` — 71% (29% перефразирование); `original_01.docx` — 100%; копия `ref_05` с заменой первой цитаты на 7 новых слов — 85%; `src_112.txt` отклоняется с сообщением «Допустимые форматы: DOCX, PDF». Подробности о тестах и изоляции — `scripts/README.md`.
@@ -106,11 +180,12 @@ $env:PYTHONUTF8='1'
 - `templates/`, `static/` — русский интерфейс, локальные CSS/JS без внешних ресурсов.
 - `docs/` — исходные материалы, планы, `MINI_CONTRACT.md`, `PROTOTYPE_PLAN.md`, практики.
 - `tests/`, `scripts/` — QA-тесты и скрипты; работают только с `.tmp/`.
+- Docker: `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `requirements.txt`, `docker-entrypoint.sh`, `.env.example`; `scripts/docker_smoke.py` — HTTP-проверка запущенного стека.
 - `db.sqlite3`, `media/` — рабочие данные (в git не входят). `media/` не раздаётся.
 
 ## Ограничения
 
-- Только локальная SQLite-БД и `runserver`; нет Docker Compose, PostgreSQL 14, Nginx, отдельного воркера/очереди и ретраев задач. Обработка синхронная.
+- Только локальная SQLite-БД и `runserver`. Docker Compose есть только в минимальном варианте `web + mock` (см. раздел «Запуск в Docker (веб + mock ИС)»); PostgreSQL 14, Nginx, отдельный воркер/очередь и ретраи задач не входят. Обработка синхронная.
 - Не выполнялись и не заявляются: нагрузочный прогон REG-06 (1000 работ за 8 часов), эталонный набор из 50 работ и точность ≥95%, Selenium/Postman/JMeter/Allure, полная матрица 32 пунктов приёмки.
 - Поиск перефразирования ограничен правилами (леммы, Dice); произвольная смысловая эквивалентность не гарантируется, решение принимает преподаватель.
 - Извлечение PDF требует текстового слоя; сканы без текста отклоняются. Для DOCX число страниц не определяется («нет данных»).

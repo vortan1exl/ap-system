@@ -1,6 +1,7 @@
 .venv/
 .tmp/
 .pip-cache/
+.env
 __pycache__/
 *.pyc
 db.sqlite3

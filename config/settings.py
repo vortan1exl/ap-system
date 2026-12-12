@@ -122,7 +122,10 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 MEDIA_URL = "/media/"
-MEDIA_ROOT = BASE_DIR / "media"
+# Local default stays BASE_DIR / "media"; containers point this at a mounted
+# volume (e.g. MEDIA_ROOT=/data/media in docker-compose.yml).
+_media_root = (os.environ.get("MEDIA_ROOT") or "").strip()
+MEDIA_ROOT = Path(_media_root).expanduser() if _media_root else BASE_DIR / "media"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
