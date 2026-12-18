@@ -747,8 +747,14 @@ def save_decision(
     delivery_id = None
     decision_obj = None
     with transaction.atomic():
+        # Lock only the Work row itself. `group` is nullable, so the
+        # select_related() join is a LEFT OUTER JOIN; PostgreSQL rejects
+        # `FOR UPDATE` on the nullable side of an outer join. `of=("self",)`
+        # emits `FOR UPDATE OF works_work` on PostgreSQL and is a no-op on
+        # SQLite (has_select_for_update=False), so host SQLite tests keep
+        # working unchanged. author/group are read-only here and need no lock.
         locked_work = (
-            Work.objects.select_for_update()
+            Work.objects.select_for_update(of=("self",))
             .select_related("author", "group")
             .get(pk=work.pk)
         )

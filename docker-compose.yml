@@ -1,25 +1,51 @@
-# Minimal Docker Compose for the prototype: TWO services only --
-#   web  : Django + SQLite + runserver (built from this directory)
-#   mock : standalone mock of the university IS (same image, different command)
+# Docker Compose for the prototype (variant 2): FOUR services --
+#   db    : PostgreSQL 14, named volume pg-data (Django's database)
+#   mock  : standalone mock of the university IS (same app image as web)
+#   web   : Django + runserver on internal web:8000, talks to db + mock
+#   nginx : the ONLY public web origin, 127.0.0.1:8080 -> web:8000
 #
-# NOT included (variant 1): PostgreSQL, Nginx, worker/queue. SQLite lives in a
-# named volume, uploads in another, and the mock journal in a third volume
-# shared by both services.
+# NOT included: worker/queue, load tests, Selenium/JMeter/Allure, 50-work
+# accuracy set. Uploads live in media-data, the mock journal in journal-data;
+# pg-data holds users, groups, works, checks, decisions and deliveries.
 #
 # Usage (Docker Desktop / Linux containers, from the project root):
 #   docker compose build
 #   docker compose up -d
 #   docker compose ps
-#   docker compose down            # keeps named volumes (db/media/journal)
+#   docker compose down            # keeps named volumes (pg/media/journal)
 #   docker compose down -v         # full reset of the demo data
 #   docker compose up -d --no-build --pull never   # offline restart
 #
 # Optional host overrides: copy .env.example to .env (WEB_PORT, MOCK_PORT,
-# DJANGO_SECRET_KEY). Defaults match the documentation: web 8000, mock 8090.
+# POSTGRES_*, DJANGO_SECRET_KEY). Defaults match the documentation: public
+# web http://127.0.0.1:8080 (Nginx), mock http://127.0.0.1:8090.
 
 name: ap-system
 
 services:
+  # -------------------------------------------------------------------------
+  # PostgreSQL 14. Internal only: not published on the host; `web` reaches it
+  # at db:5432. Data persists in the named volume pg-data, so `down` keeps
+  # users/works/decisions and `down -v` resets everything.
+  # -------------------------------------------------------------------------
+  db:
+    image: postgres:14-alpine
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-ap_system}"
+      POSTGRES_USER: "${POSTGRES_USER:-ap_system}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-ap_system_demo}"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      # $$ escapes Compose interpolation: pg_isready runs inside the container
+      # with the container's own POSTGRES_USER / POSTGRES_DB.
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
   # -------------------------------------------------------------------------
   # Mock university IS: stdlib http.server + SQLite journal.
   # Binds 0.0.0.0 INSIDE the container network only so `web` can reach it at
@@ -55,9 +81,12 @@ services:
     restart: unless-stopped
 
   # -------------------------------------------------------------------------
-  # Web: Django dev server with local SQLite. The entrypoint runs migrations,
-  # an idempotent demo seed (DEMO=1) and `runserver 0.0.0.0:8000 --noreload`.
-  # DEBUG=1 is required here so runserver serves /static/ (local CSS/JS only).
+  # Web: Django dev server backed by PostgreSQL. The entrypoint waits for the
+  # database (and depends_on db is healthy), runs migrations, an idempotent
+  # demo seed (DEMO=1) and `runserver 0.0.0.0:8000 --noreload`.
+  # No host port: only Nginx is published; the service is reachable inside
+  # the Compose network at web:8000. DEBUG=1 is required here so runserver
+  # serves /static/ (local CSS/JS only) through the proxy.
   # -------------------------------------------------------------------------
   web:
     build:
@@ -71,20 +100,28 @@ services:
       DJANGO_DEBUG: "1"
       DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:-django-insecure-docker-demo-only-change-me}"
       DJANGO_ALLOWED_HOSTS: "127.0.0.1,localhost,web,[::1],testserver"
-      SQLITE_DB_PATH: "/data/db/db.sqlite3"
+      # Database: PostgreSQL selected by DB_ENGINE/POSTGRES_* in settings.py.
+      # (No SQLITE_DB_PATH and no db-data volume in variant 2.)
+      DB_ENGINE: "postgres"
+      POSTGRES_DB: "${POSTGRES_DB:-ap_system}"
+      POSTGRES_USER: "${POSTGRES_USER:-ap_system}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-ap_system_demo}"
+      POSTGRES_HOST: "db"
+      POSTGRES_PORT: "5432"
       MEDIA_ROOT: "/data/media"
       MOCK_IS_URL: "http://mock:8090/api/results"
       MOCK_IS_TIMEOUT: "3"
       # Shared with `mock` so the staff journal page (/integration/journal/)
       # reads the same SQLite journal file the mock writes.
       MOCK_IS_JOURNAL: "/data/journal/journal.sqlite3"
+    expose:
+      - "8000"
     volumes:
-      - db-data:/data/db
       - media-data:/data/media
       - journal-data:/data/journal
-    ports:
-      - "${WEB_PORT:-8000}:8000"
     depends_on:
+      db:
+        condition: service_healthy
       mock:
         condition: service_healthy
     healthcheck:
@@ -99,7 +136,32 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # -------------------------------------------------------------------------
+  # Nginx: the single public web origin. Published on host loopback only:
+  # http://127.0.0.1:8080 -> container :80 -> web:8000. Proxies everything
+  # (HTML, JSON API, static via Django runserver); enforces the 11m body
+  # ceiling and returns the custom JSON 413 for anything above it.
+  # -------------------------------------------------------------------------
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "wget -q -O /dev/null http://127.0.0.1/health/ || exit 1"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
 volumes:
-  db-data:
+  pg-data:
   media-data:
   journal-data:

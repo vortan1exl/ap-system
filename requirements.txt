@@ -42,3 +42,9 @@ pymorphy3==2.0.6
 dawg2-python==0.9.0
 pymorphy3-dicts-ru==2.4.417150.4580142
 setuptools==84.2.1
+
+# --- PostgreSQL driver (Docker Compose variant 2; optional on the host) -----
+# psycopg 3 with the bundled manylinux binary wheel: no compiler/libpq needed
+# in the python:3.13-slim image. The host .venv keeps using SQLite only.
+psycopg[binary]==3.3.10
+psycopg-binary==3.3.10

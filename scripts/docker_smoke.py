@@ -1,34 +1,47 @@
 #!/usr/bin/env python
-"""End-to-end HTTP smoke test for the Docker Compose stack (web + mock IS).
+"""End-to-end HTTP smoke test for the Docker Compose stack (variant 2).
 
 Standard library only: no Django, no pytest, no third-party packages. It talks
-to the running containers over HTTP, exactly like a browser/API client would,
-so it can be run from the host while `docker compose up -d` is active:
+to the running stack over HTTP through Nginx, exactly like a browser/API
+client would, so it can be run from the host while `docker compose up -d` is
+active:
 
     $env:PYTHONUTF8='1'
     .\\.venv\\Scripts\\python.exe scripts\\docker_smoke.py
     # or with any Python 3.9+ on PATH:
     python scripts\\docker_smoke.py
 
-What it checks against http://127.0.0.1:8000 (web) and
-http://127.0.0.1:8090 (mock IS):
-  1. readiness: web /health/ and mock /health; /login/ and /static/css/app.css 200;
-  2. student_test01 logs in through the real /login/ form (CSRF + cookies);
-  3. uploads docs/demo/input/ref_05.docx -> 201, checked, 78% / 22%,
+What it checks against http://127.0.0.1:8080 (Nginx -> web:8000) and
+http://127.0.0.1:8090 (mock IS; JSON journal):
+  1. readiness: /health/ and mock /health; /login/ and /static/css/app.css 200
+     through Nginx (the Server header is nginx);
+  2. Nginx upload limits: an anonymous 10.8 MiB raw body (above the 10 MiB app
+     limit, below the 11m proxy limit) is forwarded to Django -> JSON 401;
+     a 12 MiB raw body is rejected by Nginx itself -> 413 JSON with
+     «Размер файла превышает 10 МБ» and Content-Type application/json;
+  3. student_test01 logs in through the real /login/ form (CSRF + cookies +
+     same-origin Origin, proving Host $http_host is preserved through Nginx);
+     a 10 485 761-byte DOCX upload through Nginx reaches Django and gets the
+     app-level 413 JSON «Размер файла превышает 10 МБ», no Work is created;
+  4. uploads docs/demo/input/ref_05.docx -> 201, checked, 78% / 22%,
      3 exact matches to src_112 in report API; report screen and PDF download;
      ref_05.pdf -> 78% (proves PDF text extraction in the image);
      ref_17.docx -> 71% / 29%, one paraphrase match [71,100) -> [22,51);
      original_01.docx -> 100%, no matches;
-  4. teacher_test01 logs in, filters the student list by surname «Тестов»,
+  5. teacher_test01 logs in, filters the student list by surname «Тестов»,
      opens the report screen + PDF, saves decision admitted + comment via
      POST /api/v1/works/<id>/decision;
-  5. delivery reached the mock IS: API says delivered/HTTP 200; the mock
+  6. delivery reached the mock IS: API says delivered/HTTP 200; the mock
      journal (http://127.0.0.1:8090/journal?work_id=...) has exactly one row
      for the work with HTTP 200 and no work text in the six-key snapshot;
      identical repeat decision keeps revision 1 and adds no journal row;
      admin sees the same entry on the staff page /integration/journal/;
-  6. student read-only: sees the decision, gets 403 JSON on POST decision,
+  7. student read-only: sees the decision, gets 403 JSON on POST decision,
      and the report screen has no decision form.
+
+Addresses can be overridden with --base-url/--mock-url or the environment
+variables DOCKER_BASE_URL (default http://127.0.0.1:8080) and DOCKER_MOCK_URL
+(default http://127.0.0.1:8090).
 
 Exits 0 when every check passes, 1 otherwise. Nothing is written to the host
 and no demo data is hardcoded in application code; this is a test script.
@@ -38,6 +51,7 @@ from __future__ import annotations
 import argparse
 import http.cookiejar
 import json
+import os
 import re
 import sys
 import time
@@ -50,8 +64,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEMO_INPUT = ROOT / "docs" / "demo" / "input"
 
-DEFAULT_BASE_URL = "http://127.0.0.1:8000"
-DEFAULT_MOCK_URL = "http://127.0.0.1:8090"
+DEFAULT_BASE_URL = os.environ.get("DOCKER_BASE_URL", "http://127.0.0.1:8080")
+DEFAULT_MOCK_URL = os.environ.get("DOCKER_MOCK_URL", "http://127.0.0.1:8090")
 
 STUDENT = ("student_test01", "Test#2026")
 TEACHER = ("teacher_test01", "Teach#2026")
@@ -59,6 +73,14 @@ ADMIN = ("admin", "Admin#2026")
 
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PDF_MIME = "application/pdf"
+
+# Limits: MAX_FILE_SIZE mirrors works.services.extraction.MAX_FILE_SIZE (10
+# MiB, inclusive); NGINX_BODY_LIMIT mirrors client_max_body_size 11m in
+# nginx.conf. A valid upload (<= 10 MiB + multipart overhead) stays below the
+# proxy limit; anything above 11m is rejected by Nginx before Django sees it.
+MAX_FILE_SIZE = 10_485_760
+NGINX_BODY_LIMIT = 11 * 1024 * 1024
+OVERSIZE_MESSAGE = "Размер файла превышает 10 МБ"
 
 COMMENT = "Заимствования оформлены корректно"
 SEARCH_AREA = "Локальная база источников"
@@ -180,6 +202,7 @@ def login(session: Session, username: str, password: str, expected_path: str):
         data=form,
         headers={
             "Content-Type": "application/x-www-form-urlencoded",
+            "Origin": session.base,
             "Referer": session.base + "/login/",
         },
     )
@@ -216,6 +239,7 @@ def post_json(session: Session, path: str, payload: dict):
         headers={
             "Content-Type": "application/json; charset=utf-8",
             "Accept": "application/json",
+            "Origin": session.base,
             "X-CSRFToken": token,
             "Referer": session.base + "/",
         },
@@ -272,6 +296,7 @@ def upload_work(
         headers={
             "Content-Type": multipart_type,
             "Accept": "application/json",
+            "Origin": session.base,
             "X-CSRFToken": session.csrf() or "",
             "Referer": session.base + "/works/new/",
         },
@@ -313,13 +338,62 @@ def run(args, harness: Harness) -> None:
 
     anon = Session(base, timeout=args.timeout)
 
-    # --- 1. Public pages ----------------------------------------------------
-    status, _h, body, _f = anon.request("GET", "/health/")
+    # --- 0b. Nginx upload ceilings ------------------------------------------
+    # The public origin is Nginx (11m body limit); Django enforces the real
+    # per-file limit of 10 MiB. These two anonymous raw-body probes separate
+    # the two layers without needing to know anything about the app image:
+    #   * 10.8 MiB (10 MiB < size < 11 MiB): Nginx forwards it, Django's guest
+    #     middleware answers JSON 401 -> the proxy limit is not 10 MiB;
+    #   * 12 MiB (> 11m): Nginx rejects it itself -> JSON 413, never the stock
+    #     HTML error page.
+    print("\n== Nginx upload limits (413 JSON) ==", flush=True)
+    forwarded_probe = b"x" * int(10.8 * 1024 * 1024)
+    status, _h, body, _f = anon.request(
+        "POST",
+        "/api/v1/works",
+        data=forwarded_probe,
+        headers={"Content-Type": "application/octet-stream", "Accept": "application/json"},
+    )
     payload = parse_json(body)
     harness.check(
-        "GET /health/ -> 200 JSON",
-        status == 200 and isinstance(payload, dict) and payload.get("status") == "ok",
-        f"status={status} body={decode(body)[:80]}",
+        "anonymous 10.8 MiB body (over 10 MiB, under Nginx 11m) forwarded to Django -> JSON 401",
+        status == 401 and isinstance(payload, dict) and payload.get("code") == "UNAUTHORIZED",
+        f"status={status} body={decode(body)[:120]}",
+    )
+    nginx_oversize = b"x" * (12 * 1024 * 1024)
+    status, headers, body, _f = anon.request(
+        "POST",
+        "/api/v1/works",
+        data=nginx_oversize,
+        headers={"Content-Type": "application/octet-stream", "Accept": "application/json"},
+    )
+    payload = parse_json(body)
+    content_type = str(headers.get("Content-Type", ""))
+    server = str(headers.get("Server", ""))
+    harness.check(
+        "anonymous 12 MiB body -> Nginx-level 413 JSON «Размер файла превышает 10 МБ»",
+        status == 413
+        and "application/json" in content_type
+        and "charset=utf-8" in content_type.lower()
+        and isinstance(payload, dict)
+        and payload.get("code") == "FILE_TOO_LARGE"
+        and payload.get("message") == OVERSIZE_MESSAGE
+        and "nginx" in server.lower()
+        and "<html" not in decode(body).lower(),
+        f"status={status} type={content_type} server={server} body={decode(body)[:140]}",
+    )
+
+    # --- 1. Public pages ----------------------------------------------------
+    status, headers, body, _f = anon.request("GET", "/health/")
+    payload = parse_json(body)
+    server = str(headers.get("Server", ""))
+    harness.check(
+        "GET /health/ -> 200 JSON via Nginx",
+        status == 200
+        and isinstance(payload, dict)
+        and payload.get("status") == "ok"
+        and "nginx" in server.lower(),
+        f"status={status} server={server} body={decode(body)[:80]}",
     )
     status, html, _final = get_page(anon, "/login/")
     harness.check(
@@ -347,6 +421,40 @@ def run(args, harness: Harness) -> None:
     )
 
     run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+
+    # 2.0 App-level oversize: a 10 485 761-byte (10 MiB + 1) .docx multipart
+    # body is ~10.49 MB, i.e. below Nginx's 11m limit, so it reaches Django,
+    # whose per-file limit answers 413 JSON. No Work may be created.
+    oversize_title = f"Docker smoke {run_id} oversize"
+    oversize_body, oversize_type = multipart_body(
+        {"title": oversize_title, "kind": "referat", "discipline": "ОКПО"},
+        "oversize_check.docx",
+        b"x" * (MAX_FILE_SIZE + 1),
+        DOCX_MIME,
+    )
+    status, headers, response_body, _f = student.request(
+        "POST",
+        "/api/v1/works",
+        data=oversize_body,
+        headers={
+            "Content-Type": oversize_type,
+            "Accept": "application/json",
+            "Origin": base,
+            "X-CSRFToken": student.csrf() or "",
+            "Referer": base + "/works/new/",
+        },
+    )
+    payload = parse_json(response_body)
+    content_type = str(headers.get("Content-Type", ""))
+    harness.check(
+        "10 485 761-byte .docx via Nginx -> app-level 413 JSON «Размер файла превышает 10 МБ»",
+        status == 413
+        and "application/json" in content_type
+        and isinstance(payload, dict)
+        and payload.get("code") == "FILE_TOO_LARGE"
+        and payload.get("message") == OVERSIZE_MESSAGE,
+        f"status={status} type={content_type} body={decode(response_body)[:160]}",
+    )
 
     # 2a. ref_05.docx -> 78% (22% borrowed), 3 exact matches
     ref05_title = f"Docker smoke {run_id} ref_05"
@@ -500,11 +608,12 @@ def run(args, harness: Harness) -> None:
 
     status, html, _final = get_page(student, "/works/")
     harness.check(
-        "student list shows all uploaded works",
+        "student list shows all uploaded works; rejected oversize work is absent",
         status == 200
         and ref05_title in html
         and ref17_title in html
-        and original_title in html,
+        and original_title in html
+        and oversize_title not in html,
         f"status={status}",
     )
 
@@ -670,10 +779,21 @@ def run(args, harness: Harness) -> None:
 # ---------------------------------------------------------------------------
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        description="HTTP end-to-end smoke test for the Docker Compose stack."
+        description=(
+            "HTTP end-to-end smoke test for the Docker Compose stack "
+            "(variant 2: Nginx -> web, mock IS, PostgreSQL)."
+        )
     )
-    parser.add_argument("--base-url", default=DEFAULT_BASE_URL, help="web base URL")
-    parser.add_argument("--mock-url", default=DEFAULT_MOCK_URL, help="mock IS base URL")
+    parser.add_argument(
+        "--base-url",
+        default=DEFAULT_BASE_URL,
+        help="public web base URL through Nginx (env DOCKER_BASE_URL; default http://127.0.0.1:8080)",
+    )
+    parser.add_argument(
+        "--mock-url",
+        default=DEFAULT_MOCK_URL,
+        help="mock IS base URL (env DOCKER_MOCK_URL; default http://127.0.0.1:8090)",
+    )
     parser.add_argument("--timeout", type=float, default=120.0, help="HTTP timeout, seconds")
     parser.add_argument(
         "--wait", type=float, default=60.0, help="seconds to wait for both /health endpoints"

@@ -1,8 +1,10 @@
 """Django settings for the local prototype.
 
-Local demonstration settings: SQLite, DEBUG, no Docker/Postgres/Redis.
-Secrets and integration addresses may be overridden through environment
-variables; defaults are suitable for a local demo only.
+Local demonstration settings: DEBUG, no Redis. The database backend is chosen
+by environment: SQLite by default (host tests and the plain venv launch) and
+PostgreSQL when ``DB_ENGINE=postgres`` or ``POSTGRES_HOST`` is set (Docker
+Compose variant 2). Secrets and integration addresses may be overridden
+through environment variables; defaults are suitable for a local demo only.
 """
 from pathlib import Path
 import os
@@ -86,15 +88,38 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-# --- Database (SQLite file in the project root) ---------------------------
-_db_path = os.environ.get("SQLITE_DB_PATH")
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": Path(_db_path).resolve() if _db_path else BASE_DIR / "db.sqlite3",
-        "OPTIONS": {"timeout": 20},
+# --- Database -------------------------------------------------------------
+# Two backends, selected by environment variables only:
+#   * default (host tests, plain venv launch): SQLite file at SQLITE_DB_PATH or
+#     BASE_DIR/db.sqlite3 -- behaviour unchanged, no PostgreSQL needed;
+#   * Docker Compose variant 2: PostgreSQL when DB_ENGINE=postgres (or
+#     postgresql) OR POSTGRES_HOST is set; NAME/USER/PASSWORD/HOST/PORT come
+#     from POSTGRES_* variables (see docker-compose.yml). psycopg[binary] is
+#     installed in the Docker image; the host .venv does not need it.
+_db_engine = (os.environ.get("DB_ENGINE") or "").strip().lower()
+_postgres_host = (os.environ.get("POSTGRES_HOST") or "").strip()
+_use_postgres = _db_engine in ("postgres", "postgresql") or bool(_postgres_host)
+
+if _use_postgres:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ.get("POSTGRES_DB", "ap_system"),
+            "USER": os.environ.get("POSTGRES_USER", "ap_system"),
+            "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "ap_system_demo"),
+            "HOST": _postgres_host or "db",
+            "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        }
     }
-}
+else:
+    _db_path = os.environ.get("SQLITE_DB_PATH")
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": Path(_db_path).resolve() if _db_path else BASE_DIR / "db.sqlite3",
+            "OPTIONS": {"timeout": 20},
+        }
+    }
 
 # --- Authentication -------------------------------------------------------
 AUTH_USER_MODEL = "accounts.User"

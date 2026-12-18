@@ -1,10 +1,12 @@
-# Minimal runtime image for the prototype: one image runs both Compose
-# services -- `web` (Django + SQLite + runserver) and `mock` (the standalone
-# mock university IS). PostgreSQL, Nginx and a worker/queue are NOT included.
+# Runtime image for the prototype: one app image runs the Compose services
+# `web` (Django + runserver, PostgreSQL via psycopg) and `mock` (the standalone
+# mock university IS). PostgreSQL 14 (`db`) and Nginx (`nginx`) are separate
+# official images in docker-compose.yml; no worker/queue is included.
 #
 # Base: python:3.13-slim (same Python minor as the tested host .venv 3.13).
-# All pinned dependencies in requirements.txt ship as manylinux/pure wheels,
-# so no compiler or build-essential is needed.
+# All pinned dependencies in requirements.txt ship as manylinux/pure wheels
+# (including psycopg[binary]), so no compiler, build-essential or libpq is
+# needed.
 
 FROM python:3.13-slim
 
@@ -18,6 +20,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # Dependencies are installed at build time only; runtime is offline.
+# psycopg[binary] (PostgreSQL driver) is pinned here; the host .venv keeps
+# running on SQLite without it.
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --requirement /app/requirements.txt
 
@@ -32,12 +36,12 @@ COPY . /app/
 # CRLF working tree cannot break container startup.
 RUN sed -i 's/\r$//' /app/docker-entrypoint.sh \
     && chmod +x /app/docker-entrypoint.sh \
-    && mkdir -p /data/db /data/media /data/journal
+    && mkdir -p /data/media /data/journal
 
 EXPOSE 8000
 
 ENTRYPOINT ["/bin/sh", "/app/docker-entrypoint.sh"]
-# Default command: run the web service (migrate + idempotent seed + runserver).
-# The `mock` Compose service overrides this with:
+# Default command: run the web service (wait for DB + migrate + idempotent
+# seed + runserver). The `mock` Compose service overrides this with:
 #     python integration/mock_server.py
 CMD ["web"]
